@@ -1,5 +1,6 @@
-# 비밀값 · 로컬 데이터 · 빌드 결과물
+# 비밀값
 .env
+# 로컬 데이터 · 빌드 결과물
 node_modules/
 dist/
 .venv/
@@ -8,3 +9,9 @@ backend/data/
 *.db
 *.db-shm
 *.db-wal
+# 문서 · 발표 (코드만 올림 · README.md 는 저장소 것을 유지)
+*.md
+docs/
+presentation/
+simulation/
+.claude/
