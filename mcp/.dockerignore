@@ -1,0 +1,9 @@
+.venv
+.env
+.env.*
+!.env.example
+__pycache__
+check_mcp.py
+setup.ps1
+setup.sh
+*.md

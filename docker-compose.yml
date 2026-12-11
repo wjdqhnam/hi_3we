@@ -1,0 +1,84 @@
+# 실습 06 · 프로젝트 관리 시스템 · Docker Compose
+#
+#   frontend (nginx · React 빌드)  ──/api──▶  backend (Node.js · SQLite)  ◀── mcp (Python · MCP 서버)
+#        http://서버:8080                      127.0.0.1:4000/api (서버 안에서만)   127.0.0.1:8000/mcp (서버 안에서만)
+#
+# 실행:  docker compose up -d --build     (처음엔 .env.example → .env 복사 후 비밀값 입력 · docs/운영가이드.md)
+# 종료:  docker compose down               (DB 까지 지우기: docker compose down -v · 되돌릴 수 없음)
+
+name: pm
+
+# 컨테이너 로그가 디스크를 채우지 않게 (서비스마다 10MB × 5개)
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  backend:
+    build: ./backend
+    environment:
+      PORT: 4000
+      NODE_ENV: production                                           # 데모 계정·프로젝트 없이 관리자 1명만 만듦 (Dockerfile 과 같음)
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}                            # 첫 관리자 비밀번호 (12자 이상) · 비우면 무작위로 만들어 로그에 한 번 출력
+      TRUST_PROXY: 1                                                 # nginx 뒤 · 로그인 실패 제한이 실제 클라이언트 IP 기준
+      TZ: ${TZ:-Asia/Seoul}                                          # 일정 지연 판정의 오늘 날짜
+      DB_PATH: /app/data/pm.db
+      JWT_SECRET: ${JWT_SECRET:?.env 에 JWT_SECRET 을 넣으세요}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-12h}
+      APP_SECRET: ${APP_SECRET:?.env 에 APP_SECRET 을 넣으세요}
+      MCP_TOKEN: ${MCP_TOKEN:?.env 에 MCP_TOKEN 을 넣으세요}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}                      # 일정 알림 웹훅 (없으면 안 보냄)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}                      # 화면 안 에이전트가 쓰는 Claude API 키 (없으면 규칙 기반 답변)
+      BUG_DB_PATH: ${BUG_DB_PATH:-}                                  # 버그 리포트 DB · 컨테이너 안 경로 (예: /bugs/bot.sqlite3) · 볼륨 연결은 운영가이드 참고
+      MCP_URL: http://mcp:8000/mcp                                   # 컨테이너끼리는 서비스 이름으로 접속
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-http://localhost:${MCP_PORT:-8000}/mcp}   # 화면에 보여 줄 주소
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}         # 화면은 /api 프록시라 보통 그대로 둠
+    volumes:
+      - pm-data:/app/data                                            # SQLite 파일 · 백업은 /app/data/backups
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-4000}:4000"                       # 화면은 nginx 프록시로 접속 · 직접 노출 안 함
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+    logging: *logging
+    restart: unless-stopped
+
+  mcp:
+    build: ./mcp
+    environment:
+      BACKEND_URL: http://backend:4000/api
+      MCP_TOKEN: ${MCP_TOKEN:?.env 에 MCP_TOKEN 을 넣으세요}
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?.env 에 MCP_AUTH_TOKEN 을 넣으세요 (MCP 클라이언트 접속용)}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 8000
+      TZ: ${TZ:-Asia/Seoul}
+      # 문서 검색 (Qdrant) · 비우면 backend 키워드 검색
+      QDRANT_URL: ${QDRANT_URL:-}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-pm_docs}
+      OPENROUTER_KEY: ${OPENROUTER_KEY:-}
+    ports:
+      - "127.0.0.1:${MCP_PORT:-8000}:8000"   # MCP 는 자체 인증이 없음 (서비스 계정 = 관리자) · 서버 안에서만 접속
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+
+volumes:
+  pm-data:
