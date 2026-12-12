@@ -102,7 +102,15 @@
     <span class="budget"><input type="number" id="budget" value="1024" min="64" max="16384" step="64" aria-label="생각 예산(토큰)"><small>토큰</small></span>
     <span class="hint">기본 1024</span>
   </label>
-  <button class="btn" id="reset" type="button">새 대화</button>
+  <label class="ctl">메모리
+    <select id="memory" class="budget" aria-label="메모리 모드">
+      <option value="both">단기 + 장기</option>
+      <option value="short">단기만</option>
+      <option value="none">없음</option>
+    </select>
+  </label>
+  <button class="btn" id="reset" type="button" title="단기 기억이 끊겨요 · 장기 기억은 남아요">새 대화</button>
+  <button class="btn" id="forget" type="button">장기 기억 지우기</button>
 </header>
 
 <main>
@@ -135,6 +143,7 @@
 <script>
 const $ = (s, el = document) => el.querySelector(s)
 const cols = Object.fromEntries([...document.querySelectorAll('.col')].map((c) => [c.dataset.key, c]))
+const me = Math.random().toString(36).slice(2)
 const thinking = $('#thinking'), budget = $('#budget'), msg = $('#msg'), send = $('#send')
 
 thinking.addEventListener('change', () => { budget.disabled = !thinking.checked })
@@ -215,7 +224,7 @@ async function submit() {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, thinking: thinking.checked, budget: Number(budget.value) || 1024 }),
+      body: JSON.stringify({ client: me, message: text, thinking: thinking.checked, budget: Number(budget.value) || 1024, memory: $('#memory').value }),
     })
     if (!res.ok) throw new Error(`서버 응답 ${res.status}`)
     const reader = res.body.getReader(), dec = new TextDecoder()
@@ -242,14 +251,46 @@ $('#form').addEventListener('submit', (e) => { e.preventDefault(); submit() })
 msg.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() }
 })
-$('#reset').addEventListener('click', async () => {
-  await fetch('/api/reset', { method: 'POST' })
+async function reset(long) {
+  await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ long }) })
+}
+function clearCols(long) {
   for (const c of Object.values(cols)) {
-    $('.log', c).replaceChildren(el('p', 'empty', '새 대화예요. 메시지를 입력하세요'))
+    $('.log', c).replaceChildren(el('p', 'empty', long ? '장기 기억까지 지웠어요. 메시지를 입력하세요' : '새 대화예요. 장기 기억은 남아 있어요'))
     $('.stats .main', c).textContent = '아직 응답 없음'
     $('.stats .sub', c).textContent = ''
   }
-})
+}
+// 관전 모드 · 다른 곳(실험 스크립트 등)에서 보낸 대화도 서버에서 받아 그대로 그림
+async function watch() {
+  let turns = null
+  try {
+    const res = await fetch('/api/watch')
+    const reader = res.body.getReader(), dec = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { value, done: end } = await reader.read()
+      if (end) break
+      buf += dec.decode(value, { stream: true })
+      let i
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1)
+        if (!line.trim()) continue
+        const e = JSON.parse(line)
+        if (e.type === 'reset') { clearCols(e.long); turns = null; continue }
+        if (e.client === me) continue
+        if (e.type === 'start') {
+          $('#memory').value = e.memory
+          turns = Object.fromEntries(Object.entries(cols).map(([k, c]) => [k, newTurn(c, e.message)]))
+        } else if (turns && turns[e.model]) apply(turns[e.model], e)
+      }
+    }
+  } catch {}
+  setTimeout(watch, 2000)
+}
+watch()
+$('#reset').addEventListener('click', () => reset(false))
+$('#forget').addEventListener('click', () => reset(true))
 </script>
 </body>
 </html>
