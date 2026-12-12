@@ -12,6 +12,7 @@ import taskRoutes from './routes/tasks.js'
 import { docs as docRoutes, users as userRoutes } from './routes/users.js'
 import { llm as llmRoutes, mcp as mcpRoutes } from './routes/settings.js'
 import agentRoutes from './routes/agent.js'
+import a2aRoutes, { agentCard } from './routes/a2a.js'
 import bugRoutes from './routes/bugs.js'
 import { sendDigestAlert } from './integrations/alert.js'
 
@@ -55,7 +56,9 @@ api.use('/mcp', mcpRoutes)
 api.use('/settings/llm', llmRoutes)
 api.use('/agent', agentRoutes)
 api.use('/bugs', bugRoutes)
+api.use('/a2a', a2aRoutes)
 app.use('/api', api)
+app.get('/.well-known/agent-card.json', agentCard)   // A2A Agent Card · 공개
 
 // 없는 경로
 app.use((_req, _res, next) => next(new HttpError(404, '없는 API입니다', 'NOT_FOUND')))

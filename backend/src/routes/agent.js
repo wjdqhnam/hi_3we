@@ -10,16 +10,15 @@ import { askRules } from '../agent/rules.js'
 
 const r = Router()
 
-// POST /agent/chat · 에이전트 대화 · Task 등록은 제안(proposal)만
-r.post('/chat', async (req, res) => {
-  const { message, projectId, history } = req.body || {}
+// 에이전트 한 번 답하기 · 웹 채팅(/agent/chat)과 A2A(/a2a)가 같이 씀 · Task 등록은 제안(proposal)만
+export async function answerChat(user, { message, projectId, history }) {
   check(typeof message === 'string' && message.trim(), 'message 는 필수입니다')
   check(message.length <= 4000, 'message 는 4000자 이하입니다')
   check(history === undefined || (Array.isArray(history) && history.length <= 20), 'history 는 20개 이하 배열입니다')
 
-  const project = projectId && canAccessProject(req.user, projectId) ? getProject(projectId) : null
+  const project = projectId && canAccessProject(user, projectId) ? getProject(projectId) : null
   const settings = readLlmSettings()
-  const ctx = { message: message.trim(), user: req.user, project }
+  const ctx = { message: message.trim(), user, project }
 
   let result
   if (llmReady(settings)) {
@@ -29,18 +28,29 @@ r.post('/chat', async (req, res) => {
     try {
       result = { ...(await askLlm(settings, { ...ctx, history: safeHistory })), mode: 'llm' }
     } catch (e) {
-      return res.status(503).json({ message: `LLM 호출 실패: ${e.message}`, code: 'LLM_ERROR' })
+      throw new HttpError(503, `LLM 호출 실패: ${e.message}`, 'LLM_ERROR')
     }
   } else {
-    result = { ...askRules({ ...ctx, projects: listProjects(visibleProjectIds(req.user)) }), mode: 'rule' }
+    result = { ...askRules({ ...ctx, projects: listProjects(visibleProjectIds(user)) }), mode: 'rule' }
   }
 
   if (settings.saveHistory) {
     const now = Date.now()
-    run('INSERT INTO chat_logs (user_id, role, content, created_at) VALUES (?,?,?,?)', req.user.id, 'user', ctx.message, now)
-    run('INSERT INTO chat_logs (user_id, role, content, created_at) VALUES (?,?,?,?)', req.user.id, 'assistant', result.reply, now)
+    run('INSERT INTO chat_logs (user_id, role, content, created_at) VALUES (?,?,?,?)', user.id, 'user', ctx.message, now)
+    run('INSERT INTO chat_logs (user_id, role, content, created_at) VALUES (?,?,?,?)', user.id, 'assistant', result.reply, now)
   }
-  res.json(result)
+  return result
+}
+
+// POST /agent/chat · 에이전트 대화
+r.post('/chat', async (req, res) => {
+  try {
+    res.json(await answerChat(req.user, req.body || {}))
+  } catch (e) {
+    // 5xx 는 오류 처리기가 문구를 가리므로 LLM 오류 문구는 여기서 그대로 보냄
+    if (e.code === 'LLM_ERROR') return res.status(503).json({ message: e.message, code: e.code })
+    throw e
+  }
 })
 
 // 제안 꺼내기 · id 만 받음 · 만든 사람 본인 · 30분 안 · 한 번만 (used_at 표시는 호출한 tx 안에서)
