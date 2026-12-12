@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from langchain.agents import create_agent
 from langchain.agents.middleware import SummarizationMiddleware
@@ -105,9 +105,16 @@ saver = InMemorySaver()
 watchers: set[asyncio.Queue] = set()
 
 
+MAX_WATCHERS, WATCH_QUEUE = 20, 2000
+
+
 def broadcast(e: dict) -> None:
-    for w in watchers:
-        w.put_nowait(e)
+    # 받지 않고 멈춘 화면은 큐가 차면 끊음 (메모리가 끝없이 쌓이지 않게)
+    for w in list(watchers):
+        try:
+            w.put_nowait(e)
+        except asyncio.QueueFull:
+            watchers.discard(w)
 session = {"n": 0, "store": InMemoryStore()}
 tools: list = []
 @asynccontextmanager
@@ -233,7 +240,9 @@ async def reset(body: ResetIn | None = None):
 
 @app.get("/api/watch")
 async def watch():
-    q: asyncio.Queue = asyncio.Queue()
+    if len(watchers) >= MAX_WATCHERS:
+        return JSONResponse({"message": "관전 화면이 너무 많습니다"}, status_code=429)
+    q: asyncio.Queue = asyncio.Queue(maxsize=WATCH_QUEUE)
     watchers.add(q)
 
     async def stream():
