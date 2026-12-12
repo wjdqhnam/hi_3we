@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모델 비교 채팅</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<script src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<style>
+  :root {
+    --bg: #E9EDF2; --panel: #FFFFFF; --ink: #1B2430; --sub: #5B6675; --mute: #8A94A3;
+    --line: #D5DBE3; --line2: #E3E8EE; --field: #B9C2CE; --soft: #F3F5F8;
+    --qwen: #3550C8; --qwen-tint: #E8ECFA; --gemma: #0F7F80; --gemma-tint: #E0F1F1;
+    --ok: #2F9E44; --bad: #C92A2A; --warn-bg: #FFF4E0; --warn: #9A5B00;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.6 Pretendard, 'Malgun Gothic', sans-serif; display: flex; flex-direction: column; }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--qwen); outline-offset: 2px; }
+
+  header { height: 64px; flex: none; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 28px 0 32px; }
+  header h1 { font-size: 20px; margin: 0; }
+  header .desc { color: var(--sub); font-size: 13px; margin-right: auto; }
+  .ctl { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+  .switch { position: relative; width: 40px; height: 22px; }
+  .switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--field); transition: background .15s; pointer-events: none; }
+  .switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked + span { background: var(--ink); }
+  .switch input:checked + span::after { transform: translateX(18px); }
+  .switch input:focus-visible + span { outline: 2px solid var(--qwen); outline-offset: 2px; }
+  .budget { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--field); border-radius: 6px; background: #fff; }
+  .budget input { width: 56px; border: 0; font-weight: 600; font-size: 14px; outline: none; }
+  .budget small, .hint { color: var(--mute); font-size: 12px; }
+  .budget:has(input:disabled) { opacity: .45; }
+  .btn { height: 32px; padding: 0 22px; border: 1px solid var(--field); border-radius: 6px; background: #fff; cursor: pointer; }
+  .btn:hover { background: var(--soft); }
+
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 16px 24px; }
+  .col { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-top: 4px solid var(--accent); }
+  .col[data-key=qwen] { --accent: var(--qwen); --tint: var(--qwen-tint); }
+  .col[data-key=gemma] { --accent: var(--gemma); --tint: var(--gemma-tint); }
+  .col-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 14px 24px 12px; border-bottom: 1px solid var(--line2); }
+  .col-head h2 { font-size: 17px; margin: 0; display: flex; align-items: center; gap: 14px; }
+  .col-head .model { color: var(--sub); font-size: 12px; }
+  .state { font-size: 12px; font-weight: 400; color: var(--mute); display: inline-flex; align-items: center; gap: 6px; }
+  .state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .state.on { color: var(--ok); }
+  .state.off { color: var(--bad); }
+  .stats { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .stats .sub { color: var(--sub); }
+  .log { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .empty { margin: auto; color: var(--mute); text-align: center; }
+
+  .me { align-self: flex-end; max-width: 80%; background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 10px; white-space: pre-wrap; }
+  .turn { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+  details.think { align-self: stretch; background: var(--soft); border: 1px dashed var(--line); border-radius: 8px; padding: 7px 14px; font-size: 12px; color: var(--sub); }
+  details.think summary { cursor: pointer; list-style: none; }
+  details.think summary::-webkit-details-marker { display: none; }
+  details.think summary::before { content: '▸ '; }
+  details.think[open] summary::before { content: '▾ '; }
+  details.think .label-open { display: none; }
+  details.think[open] .label-open { display: inline; }
+  details.think[open] .label-closed { display: none; }
+  details.think pre { margin: 8px 0 2px; white-space: pre-wrap; font: inherit; color: #6B7584; max-height: 260px; overflow-y: auto; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tool { background: var(--tint); color: var(--accent); border-radius: 14px; padding: 3px 14px; font-size: 12px; }
+  .answer { word-break: break-word; max-width: 100%; }
+  .answer > :first-child { margin-top: 0; } .answer > :last-child { margin-bottom: 0; }
+  .answer p, .answer ul, .answer ol { margin: 0 0 8px; } .answer ul, .answer ol { padding-left: 20px; }
+  .answer table { border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+  .answer th, .answer td { border: 1px solid var(--line2); padding: 4px 10px; text-align: left; }
+  .answer th { background: var(--soft); }
+  .answer code { background: var(--soft); border-radius: 4px; padding: 0 4px; }
+  .answer.wait { white-space: pre-wrap; }
+  .answer.wait { color: var(--mute); }
+  .warn { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 3px 12px; font-size: 12px; }
+  .err { color: var(--bad); font-size: 13px; }
+
+  footer { flex: none; padding: 0 24px 24px; }
+  .composer { background: var(--panel); border: 1px solid var(--field); border-radius: 12px; display: flex; align-items: center; gap: 16px; padding: 14px 20px 12px 24px; }
+  .composer:focus-within { border-color: var(--ink); }
+  .composer .field { flex: 1; display: flex; flex-direction: column; }
+  .composer textarea { border: 0; outline: none; resize: none; font-size: 15px; height: 26px; max-height: 120px; }
+  .composer textarea::placeholder { color: var(--mute); }
+  .composer .hint { color: #A3ACB8; font-size: 11px; }
+  .send { height: 44px; padding: 0 26px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; font-weight: 600; cursor: pointer; }
+  .send:disabled { opacity: .45; cursor: default; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>모델 비교 채팅</h1>
+  <span class="desc">같은 메시지를 두 모델에 동시에 보내요</span>
+  <label class="ctl">생각(thinking)
+    <span class="switch"><input type="checkbox" id="thinking" checked aria-label="생각 켜기"><span></span></span>
+  </label>
+  <label class="ctl">생각 예산
+    <span class="budget"><input type="number" id="budget" value="1024" min="64" max="16384" step="64" aria-label="생각 예산(토큰)"><small>토큰</small></span>
+    <span class="hint">기본 1024</span>
+  </label>
+  <button class="btn" id="reset" type="button">새 대화</button>
+</header>
+
+<main>
+  <section class="col" data-key="qwen" aria-label="Qwen 답">
+    <div class="col-head">
+      <div><h2><span class="label">Qwen4-35B-A3B</span><span class="state">확인 중</span></h2><div class="model">qwen4-35b · RunPod</div></div>
+      <div class="stats"><div class="main">아직 응답 없음</div><div class="sub"></div></div>
+    </div>
+    <div class="log"><p class="empty">아래에 메시지를 입력하면 두 모델의 답을 나란히 비교해요</p></div>
+  </section>
+  <section class="col" data-key="gemma" aria-label="Gemma 답">
+    <div class="col-head">
+      <div><h2><span class="label">Gemma 4 26B-A4B</span><span class="state">확인 중</span></h2><div class="model">gemma-4-26b · RunPod</div></div>
+      <div class="stats"><div class="main">아직 응답 없음</div><div class="sub"></div></div>
+    </div>
+    <div class="log"><p class="empty">아래에 메시지를 입력하면 두 모델의 답을 나란히 비교해요</p></div>
+  </section>
+</main>
+
+<footer>
+  <form class="composer" id="form">
+    <div class="field">
+      <textarea id="msg" rows="1" placeholder="두 모델에 보낼 메시지를 입력하세요" aria-label="메시지"></textarea>
+      <span class="hint">Enter 보내기 · Shift+Enter 줄바꿈</span>
+    </div>
+    <button class="send" id="send" type="submit">둘 다 보내기</button>
+  </form>
+</footer>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s)
+const cols = Object.fromEntries([...document.querySelectorAll('.col')].map((c) => [c.dataset.key, c]))
+const thinking = $('#thinking'), budget = $('#budget'), msg = $('#msg'), send = $('#send')
+
+thinking.addEventListener('change', () => { budget.disabled = !thinking.checked })
+
+// 연결 상태 · 모델 이름
+fetch('/api/models').then((r) => r.json()).then((d) => {
+  for (const m of d.models) {
+    const col = cols[m.key]; if (!col) continue
+    $('.label', col).textContent = m.label
+    $('.model', col).textContent = `${m.model} · RunPod · 도구 ${d.tools.length}개`
+    const st = $('.state', col)
+    st.textContent = m.connected ? '연결됨' : '연결 안 됨'
+    st.className = 'state ' + (m.connected ? 'on' : 'off')
+  }
+}).catch(() => {})
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (text != null) e.textContent = text
+  return e
+}
+
+// 한 턴의 화면 조각 (생각 · 도구 · 답 · 경고)
+function newTurn(col, text) {
+  const log = $('.log', col)
+  $('.empty', log)?.remove()
+  log.append(el('div', 'me', text))
+  const turn = el('div', 'turn')
+  const think = el('details', 'think')
+  think.hidden = true
+  const sum = el('summary')
+  sum.append(el('span', 'label-closed', '생각 과정 보기'), el('span', 'label-open', '생각 과정 접기'), el('span', 'meta', ' · 생각 중…'))
+  think.append(sum, el('pre'))
+  const tools = el('div', 'tools')
+  const answer = el('div', 'answer wait', '답을 기다리는 중…')
+  turn.append(think, tools, answer)
+  log.append(turn)
+  log.scrollTop = log.scrollHeight
+  return { col, log, think, tools, answer, raw: '', started: false, toolSeen: new Set() }
+}
+
+function apply(t, e) {
+  const stick = t.log.scrollHeight - t.log.scrollTop - t.log.clientHeight < 40
+  if (e.type === 'reasoning') {
+    const pre = $('pre', t.think)
+    // 도구 호출 뒤 새 모델 호출의 생각은 빈 줄로 나눔
+    if (t.last && t.last !== 'reasoning' && pre.textContent) pre.textContent += '\n\n'
+    t.think.hidden = false; pre.textContent += e.text
+  }
+  else if (e.type === 'text') {
+    if (!t.started) { t.answer.classList.remove('wait'); t.started = true }
+    t.raw += e.text
+    // 답에 DB 데이터가 섞이므로 마크다운 → HTML 뒤 반드시 정화
+    t.answer.innerHTML = DOMPurify.sanitize(marked.parse(t.raw))
+  } else if (e.type === 'tool' && !t.toolSeen.has(e.name)) {
+    t.toolSeen.add(e.name); t.tools.append(el('span', 'tool', `도구 호출 · ${e.name}`))
+  } else if (e.type === 'error') t.answer.after(el('div', 'err', `오류: ${e.message}`))
+  else if (e.type === 'done') done(t, e)
+  t.last = e.type
+  if (stick) t.log.scrollTop = t.log.scrollHeight
+}
+
+function done(t, e) {
+  if (!t.started) { t.answer.textContent = '(답 없음)'; t.answer.classList.add('wait') }
+  $('.meta', t.think).textContent = ` · ${e.reasoningTokens}토큰 · ${e.reasoningSec}초`
+  if (e.budgetHit) t.answer.after(el('div', 'warn', `생각 예산 ${budget.value}토큰에 닿아 생각을 멈췄어요`))
+  $('.stats .main', t.col).textContent = `응답 ${e.total}초 · ${e.tokens}토큰${e.tps ? ` · ${e.tps} tok/s` : ''}`
+  $('.stats .sub', t.col).textContent = e.ttft != null ? `첫 글자까지 ${e.ttft}초` : ''
+}
+
+async function submit() {
+  const text = msg.value.trim()
+  if (!text || send.disabled) return
+  send.disabled = true
+  msg.value = ''
+  const turns = Object.fromEntries(Object.entries(cols).map(([k, c]) => [k, newTurn(c, text)]))
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text, thinking: thinking.checked, budget: Number(budget.value) || 1024 }),
+    })
+    if (!res.ok) throw new Error(`서버 응답 ${res.status}`)
+    const reader = res.body.getReader(), dec = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { value, done: end } = await reader.read()
+      if (end) break
+      buf += dec.decode(value, { stream: true })
+      let i
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1)
+        if (line.trim()) { const e = JSON.parse(line); turns[e.model] && apply(turns[e.model], e) }
+      }
+    }
+  } catch (err) {
+    for (const t of Object.values(turns)) t.answer.after(el('div', 'err', `오류: ${err.message}`))
+  } finally {
+    send.disabled = false
+    msg.focus()
+  }
+}
+
+$('#form').addEventListener('submit', (e) => { e.preventDefault(); submit() })
+msg.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() }
+})
+$('#reset').addEventListener('click', async () => {
+  await fetch('/api/reset', { method: 'POST' })
+  for (const c of Object.values(cols)) {
+    $('.log', c).replaceChildren(el('p', 'empty', '새 대화예요. 메시지를 입력하세요'))
+    $('.stats .main', c).textContent = '아직 응답 없음'
+    $('.stats .sub', c).textContent = ''
+  }
+})
+</script>
+</body>
+</html>
