@@ -1,7 +1,7 @@
 # 실습 06 · 프로젝트 관리 시스템 · Docker Compose
 #
 #   frontend (nginx · React 빌드)  ──/api──▶  backend (Node.js · SQLite)  ◀── mcp (Python · MCP 서버)
-#        http://서버:8080                      127.0.0.1:4000/api (서버 안에서만)   127.0.0.1:8000/mcp (서버 안에서만)
+#        http://서버 (80)                      127.0.0.1:4000/api (서버 안에서만)   127.0.0.1:8000/mcp (서버 안에서만)
 #
 # 실행:  docker compose up -d --build     (처음엔 .env.example → .env 복사 후 비밀값 입력 · docs/운영가이드.md)
 # 종료:  docker compose down               (DB 까지 지우기: docker compose down -v · 되돌릴 수 없음)
@@ -34,7 +34,7 @@ services:
       BUG_DB_PATH: ${BUG_DB_PATH:-}                                  # 버그 리포트 DB · 컨테이너 안 경로 (예: /bugs/bot.sqlite3) · 볼륨 연결은 운영가이드 참고
       MCP_URL: http://mcp:8000/mcp                                   # 컨테이너끼리는 서비스 이름으로 접속
       MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-http://localhost:${MCP_PORT:-8000}/mcp}   # 화면에 보여 줄 주소
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}         # 화면은 /api 프록시라 보통 그대로 둠
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}         # 화면은 /api 프록시라 보통 그대로 둠
     volumes:
       - pm-data:/app/data                                            # SQLite 파일 · 백업은 /app/data/backups
     ports:
@@ -73,7 +73,7 @@ services:
   frontend:
     build: ./frontend
     ports:
-      - "${FRONTEND_PORT:-8080}:8080"
+      - "${FRONTEND_PORT:-80}:8080"   # 도메인·Caddy 없이 서버 IP 로 바로 접속 · 80 이 쓰이면 .env 의 FRONTEND_PORT 로 바꿈
     depends_on:
       backend:
         condition: service_healthy

@@ -1,0 +1,41 @@
+# main 에 push 하면 서버에 SSH 로 접속해 docker compose 로 다시 띄움 · 빌드는 서버에서
+# 필요한 Secrets: SSH_HOST · SSH_USER · SSH_PRIVATE_KEY (키·IP 는 이 파일에 쓰지 않음)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 배포가 겹치지 않게 하나씩
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 서버에서 docker compose 로 다시 띄우기
+        # 비밀키를 넘기는 외부 액션이라 태그 대신 커밋으로 고정 (v1 = v1.2.5)
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          command_timeout: 30m
+          script: |
+            set -e
+            cd ~
+            # 서버의 Deploy key(~/.ssh/deploy_key · 읽기 전용)로 받음 · 비공개 저장소도 됨
+            if [ ! -d hi_3we/.git ]; then
+              git clone git@github.com:${{ github.repository }}.git hi_3we
+            fi
+            cd hi_3we
+            git fetch --prune origin main
+            git reset --hard origin/main
+            # 비밀값 .env 는 git 에 없음 · 서버에 한 번 만들어 둬야 함
+            if [ ! -f .env ]; then echo "서버 ~/hi_3we/.env 가 없습니다 (.env.example 참고)"; exit 1; fi
+            docker compose up -d --build
+            docker image prune -f
+            docker compose ps
