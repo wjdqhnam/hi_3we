@@ -54,7 +54,10 @@ r.post('/', async (req, res) => {
   try {
     result = await answerChat(req.user, { message: text, history, projectId: params?.metadata?.projectId })
   } catch (e) {
-    return res.json(rpcError(id, e.status === 400 ? -32602 : -32603, e.message))
+    // 4xx · LLM 오류만 문구 그대로, 그 밖의 서버 오류는 내부 정보가 새지 않게 일반 문구로
+    if (e.status < 500 || e.code === 'LLM_ERROR') return res.json(rpcError(id, e.status === 400 ? -32602 : -32603, e.message))
+    console.error('a2a 처리 실패', e)
+    return res.json(rpcError(id, -32603, '서버 오류가 발생했습니다'))
   }
 
   contexts.delete(key)

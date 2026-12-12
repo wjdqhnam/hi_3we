@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, StreamingResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from langchain.agents import create_agent
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_openai import ChatOpenAI
@@ -85,6 +86,8 @@ async def lifespan(_app):
 
 
 app = FastAPI(lifespan=lifespan)
+# DNS 리바인딩 차단 · 다른 사이트가 이 로컬 서버를 부르지 못하게 Host 를 로컬로만 허용
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 
 class ChatIn(BaseModel):
